@@ -1,6 +1,56 @@
-2025-12-01 21:56:12,574:WARNING:discord.client: PyNaCl is not installed, voice will NOT be supported
-2025-12-01 21:56:12,575:INFO:discord: Starting bot...
-2025-12-01 21:56:12,575:INFO:discord.client: logging in using static token
-2025-12-01 21:56:14,340:INFO:discord.gateway: Shard ID None has connected to Gateway (Session ID: ebc72043a3dd0c3473a6926497edaf30).
-2025-12-01 21:56:16,357:INFO:discord: Show Time, // MUSGRAVITE! | Currently connected to 2 server(s).
-2025-12-01 21:56:25,296:INFO:discord: Admin painite01 granted insignia 'Metaverse Maverick' (ID: 020) to painite01
+2025-12-02 13:43:50,215:WARNING:discord.client: PyNaCl is not installed, voice will NOT be supported
+2025-12-02 13:43:50,216:INFO:discord: Starting bot...
+2025-12-02 13:43:50,217:INFO:discord.client: logging in using static token
+2025-12-02 13:43:51,579:INFO:discord.gateway: Shard ID None has connected to Gateway (Session ID: eff59b9213be04d6f43477538c8d58b2).
+2025-12-02 13:43:53,593:INFO:discord: Show Time, // MUSGRAVITE! | Currently connected to 2 server(s).
+2025-12-02 13:50:30,084:WARNING:discord.client: PyNaCl is not installed, voice will NOT be supported
+2025-12-02 13:50:30,087:INFO:discord: Starting bot...
+2025-12-02 13:50:30,087:INFO:discord.client: logging in using static token
+2025-12-02 13:50:30,096:INFO:werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://10.203.73.60:5000
+2025-12-02 13:50:30,096:INFO:werkzeug: [33mPress CTRL+C to quit[0m
+2025-12-02 13:50:31,495:INFO:discord.gateway: Shard ID None has connected to Gateway (Session ID: 9cc8ae512a7e1a02f2a4d070b8bb8c7b).
+2025-12-02 13:50:33,517:INFO:discord: Show Time, // MUSGRAVITE! | Currently connected to 2 server(s).
+2025-12-02 13:51:41,250:INFO:discord: Admin painite01 created insignia: aaaaaaaaaaaaaaaaaa (ID: 002, Superior)
+2025-12-02 13:52:53,570:WARNING:discord.client: PyNaCl is not installed, voice will NOT be supported
+2025-12-02 13:52:53,573:INFO:discord: Starting bot...
+2025-12-02 13:52:53,574:INFO:discord.client: logging in using static token
+2025-12-02 13:52:53,584:INFO:werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://10.203.73.60:5000
+2025-12-02 13:52:53,584:INFO:werkzeug: [33mPress CTRL+C to quit[0m
+2025-12-02 13:52:55,338:INFO:discord.gateway: Shard ID None has connected to Gateway (Session ID: 359e0b29ddb1b98c1ee28e0e9b13f891).
+2025-12-02 13:52:57,371:INFO:discord: Show Time, // MUSGRAVITE! | Currently connected to 2 server(s).
+2025-12-02 13:53:48,755:WARNING:discord.client: PyNaCl is not installed, voice will NOT be supported
+2025-12-02 13:53:48,757:INFO:discord: Starting bot...
+2025-12-02 13:53:48,759:INFO:discord.client: logging in using static token
+2025-12-02 13:53:48,768:INFO:werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://10.203.73.60:5000
+2025-12-02 13:53:48,768:INFO:werkzeug: [33mPress CTRL+C to quit[0m
+2025-12-02 13:53:50,558:INFO:discord.gateway: Shard ID None has connected to Gateway (Session ID: 47df2d5829f54adbabe27419d7082102).
+2025-12-02 13:53:52,600:INFO:discord: Show Time, // MUSGRAVITE! | Currently connected to 2 server(s).
+2025-12-02 13:54:19,606:WARNING:discord.client: PyNaCl is not installed, voice will NOT be supported
+2025-12-02 13:54:19,609:INFO:discord: Starting bot...
+2025-12-02 13:54:19,610:INFO:discord.client: logging in using static token
+2025-12-02 13:54:19,619:INFO:werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://10.203.73.60:5000
+2025-12-02 13:54:19,620:INFO:werkzeug: [33mPress CTRL+C to quit[0m
+2025-12-02 13:54:20,984:INFO:discord.gateway: Shard ID None has connected to Gateway (Session ID: c40a7c51bc0b4127b9b0ea6adea91695).
+2025-12-02 13:54:23,004:INFO:discord: Show Time, // MUSGRAVITE! | Currently connected to 2 server(s).
+2025-12-02 13:54:32,634:WARNING:discord.client: PyNaCl is not installed, voice will NOT be supported
+2025-12-02 13:54:32,637:INFO:discord: Starting bot...
+2025-12-02 13:54:32,638:INFO:discord.client: logging in using static token
+2025-12-02 13:54:32,647:INFO:werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://10.203.73.60:5000
+2025-12-02 13:54:32,647:INFO:werkzeug: [33mPress CTRL+C to quit[0m
+2025-12-02 13:54:34,281:INFO:discord.gateway: Shard ID None has connected to Gateway (Session ID: fd42d8a6a3e2e1714a9d3ca724d6e267).
+2025-12-02 13:54:36,293:INFO:discord: Show Time, // MUSGRAVITE! | Currently connected to 2 server(s).

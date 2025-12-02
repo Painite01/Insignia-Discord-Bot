@@ -1,3 +1,5 @@
+
+
 import discord
 from discord.ext import commands
 import logging
@@ -5,16 +7,19 @@ from dotenv import load_dotenv
 import os
 import json
 from datetime import datetime
+import threading
+from flask import Flask, jsonify
 
 # --- Basic Setup ---
 load_dotenv()
-token = os.getenv('DISCORD_TOKEN') # For production, load from .env
+token = os.getenv('DISCORD_TOKEN')  # For production, load from .env
 
+# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s:%(levelname)s:%(name)s: %(message)s',
     handlers=[
-        logging.FileHandler(filename='discord.log', encoding='utf-8', mode='w'),
+        logging.FileHandler(filename='discord.log', encoding='utf-8', mode='a'),  # Changed to 'a' for append
         logging.StreamHandler()  # Also output to console
     ]
 )
@@ -69,15 +74,19 @@ def save_insignias(insignias):
 def load_user_insignias():
     """Load user insignias. Migrates old format if found."""
     data = load_json_file(USER_INSIGNIAS_FILE)
-    # Check if old format (list of dicts directly under user_id)
-    # and convert to new format {'user_id': {'insignias': [...]}}
     migrated = False
-    for user_id, user_data in list(data.items()): # Iterate over a copy to allow modification
+    for user_id, user_data in list(data.items()):  # Iterate over a copy to allow modification
+        # Check if user_data is a list (old format) or a dict without 'insignias' key (malformed)
         if isinstance(user_data, list) and all(isinstance(item, dict) for item in user_data):
             data[user_id] = {'insignias': user_data}
             logger.info(f"Migrated old user insignia data for {user_id}")
             migrated = True
-    if migrated: # Only save if changes were made
+        elif isinstance(user_data, dict) and 'insignias' not in user_data:
+            # Handle cases where user_data might be an empty dict or other malformed data
+            data[user_id] = {'insignias': []}
+            logger.warning(f"Initialized empty 'insignias' list for user {user_id} due to malformed data.")
+            migrated = True
+    if migrated:
         save_json_file(USER_INSIGNIAS_FILE, data)
     return data
 
@@ -94,7 +103,7 @@ def find_insignia(insignias_data, identifier):
     """
     # Try to find by ID first (assuming IDs are 3-digit strings)
     for insignia_id, insignia_data in insignias_data.items():
-        if insignia_id == identifier: # ID should be an exact 3-digit string
+        if insignia_id == identifier:  # ID should be an exact 3-digit string
             return insignia_id, insignia_data
 
     # If not found by ID, try to find by name (case-insensitive)
@@ -103,20 +112,37 @@ def find_insignia(insignias_data, identifier):
             return insignia_id, insignia_data
     return None, None
 
+
 # --- New Helper: Generate 3-digit ID ---
 def generate_3_digit_id(insignias_data):
     """Generates a unique 3-digit string ID (e.g., '001', '042')"""
-    for i in range(1, 1000): # Max 999 insignias
-        new_id = f"{i:03d}" # Format as 001, 002, ..., 999
+    for i in range(1, 1000):  # Max 999 insignias
+        new_id = f"{i:03d}"  # Format as 001, 002, ..., 999
         if new_id not in insignias_data:
             return new_id
-    return None # No available IDs
+    return None  # No available IDs
+
+
+# --- Flask Web Server Setup ---
+app = Flask(__name__)
+
+
+@app.route('/')
+def home():
+    return jsonify({"status": "Discord bot is running!"}), 200
+
+
+def run_flask():
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port)
+    logger.info(f"Flask server running on port {port}")
+
 
 # --- Bot Events ---
 @bot.event
 async def on_ready():
     logger.info(f"Show Time, {bot.user.name}! | Currently connected to {len(bot.guilds)} server(s).")
-    await bot.change_presence(activity=discord.Game(name=".helpinsg"))  # Set bot status
+    await bot.change_presence(activity=discord.Game(name=".help | Cogito, ergo sum"))  # Set bot status
 
 
 # ### IMPROVEMENT 1: Global Error Handler ###
@@ -148,7 +174,7 @@ async def on_command_error(ctx, error):
 
 
 # --- Admin Commands ---
-@bot.command(name='c') # Renamed from create_insignia
+@bot.command(name='c')
 @commands.has_permissions(administrator=True)
 async def create_insignia(ctx, name: str, rarity: str, *, description: str):
     """
@@ -163,7 +189,7 @@ async def create_insignia(ctx, name: str, rarity: str, *, description: str):
         return
 
     insignias = load_insignias()
-    
+
     # Check for name collision
     for existing_id, existing_insignia in insignias.items():
         if existing_insignia['name'].lower() == name.lower():
@@ -177,7 +203,7 @@ async def create_insignia(ctx, name: str, rarity: str, *, description: str):
         return
 
     insignias[insignia_id] = {
-        'id': insignia_id, # Store the 3-digit ID
+        'id': insignia_id,  # Store the 3-digit ID
         'name': name,
         'rarity': rarity_title,
         'description': description,
@@ -199,7 +225,8 @@ async def create_insignia(ctx, name: str, rarity: str, *, description: str):
     await ctx.send(embed=embed)
     logger.info(f"Admin {ctx.author.name} created insignia: {name} (ID: {insignia_id}, {rarity_title})")
 
-@bot.command(name='e') # Renamed from edit_insignia
+
+@bot.command(name='e')
 @commands.has_permissions(administrator=True)
 async def edit_insignia(ctx, insignia_identifier: str, new_name: str = None, new_rarity: str = None, *,
                         new_description: str = None):
@@ -209,8 +236,7 @@ async def edit_insignia(ctx, insignia_identifier: str, new_name: str = None, new
     Example: .e "001" "new name" Superior "updated description"
     """
     insignias = load_insignias()
-    
-    # ### CHANGE 2: Use helper to find insignia by ID or Name ###
+
     found_insignia_id, insignia = find_insignia(insignias, insignia_identifier)
 
     if found_insignia_id is None:
@@ -218,14 +244,14 @@ async def edit_insignia(ctx, insignia_identifier: str, new_name: str = None, new
         return
 
     changes = []
-    
+
     if new_name and new_name.lower() != insignia['name'].lower():
         # Check if new name already exists for another insignia (excluding the current one)
         for existing_id, existing_insignia in insignias.items():
             if existing_id != found_insignia_id and existing_insignia['name'].lower() == new_name.lower():
                 await ctx.send(f"❌ An insignia with the new name '{new_name}' already exists (ID: `{existing_id}`).")
                 return
-        
+
         changes.append(f"Name from '{insignia['name']}' to '{new_name}'")
         insignia['name'] = new_name
 
@@ -245,10 +271,11 @@ async def edit_insignia(ctx, insignia_identifier: str, new_name: str = None, new
             insignia['description'] = new_description
 
     if not changes:
-        await ctx.send(f"ℹ️ No changes were specified or made for insignia '{insignia['name']}' (ID: `{found_insignia_id}`).")
+        await ctx.send(
+            f"ℹ️ No changes were specified or made for insignia '{insignia['name']}' (ID: `{found_insignia_id}`).")
         return
-    
-    insignias[found_insignia_id] = insignia # Update the dictionary entry
+
+    insignias[found_insignia_id] = insignia  # Update the dictionary entry
     save_insignias(insignias)
     rarity_info = RARITIES[insignia['rarity']]
 
@@ -261,10 +288,11 @@ async def edit_insignia(ctx, insignia_identifier: str, new_name: str = None, new
     embed.add_field(name="Description", value=insignia['description'], inline=False)
     embed.set_footer(text=f"Updated by {ctx.author.display_name}")
     await ctx.send(embed=embed)
-    logger.info(f"Admin {ctx.author.name} edited insignia: {insignia_identifier} (ID: {found_insignia_id}). Changes: {', '.join(changes)}")
+    logger.info(
+        f"Admin {ctx.author.name} edited insignia: {insignia_identifier} (ID: {found_insignia_id}). Changes: {', '.join(changes)}")
 
 
-@bot.command(name='g') # Renamed from grant_insignia
+@bot.command(name='g')
 @commands.has_permissions(administrator=True)
 async def grant_insignia(ctx, user: discord.Member, *, insignia_identifier: str):
     """
@@ -273,8 +301,7 @@ async def grant_insignia(ctx, user: discord.Member, *, insignia_identifier: str)
     """
     insignias = load_insignias()
     user_insignias_data = load_user_insignias()
-    
-    # ### CHANGE 3: Use helper to find insignia by ID or Name ###
+
     found_insignia_id, insignia = find_insignia(insignias, insignia_identifier)
 
     if found_insignia_id is None:
@@ -289,11 +316,12 @@ async def grant_insignia(ctx, user: discord.Member, *, insignia_identifier: str)
 
     # Check if user already has this insignia by its ID
     if any(ui['achievement'] == found_insignia_id for ui in user_insignias_data[user_id].get('insignias', [])):
-        await ctx.send(f"❌ {user.display_name} already has the '{insignia['name']}' insignia (ID: `{found_insignia_id}`)!")
+        await ctx.send(
+            f"❌ {user.display_name} already has the '{insignia['name']}' insignia (ID: `{found_insignia_id}`)!")
         return
 
     user_insignias_data[user_id].setdefault('insignias', []).append({
-        'achievement': found_insignia_id, # Store the ID here
+        'achievement': found_insignia_id,  # Store the ID here
         'granted_by': str(ctx.author.id),
         'granted_at': datetime.now().isoformat()
     })
@@ -301,7 +329,7 @@ async def grant_insignia(ctx, user: discord.Member, *, insignia_identifier: str)
     rarity_info = RARITIES[insignia['rarity']]
 
     embed = discord.Embed(
-        title="✨ Insignia Unlocked!",  # Using a standard sparkle emoji
+        title="✨ Insignia Unlocked!",
         description=f"**{user.mention}** has been granted an insignia!",
         color=rarity_info['color']
     )
@@ -310,7 +338,7 @@ async def grant_insignia(ctx, user: discord.Member, *, insignia_identifier: str)
     embed.add_field(name="Description", value=insignia['description'], inline=False)
     embed.set_footer(text=f"Granted by {ctx.author.display_name}")
     await ctx.send(embed=embed)
-    
+
     # Delete the command message
     try:
         await ctx.message.delete()
@@ -318,10 +346,12 @@ async def grant_insignia(ctx, user: discord.Member, *, insignia_identifier: str)
         logger.warning(f"Missing permissions to delete message in channel {ctx.channel.id}")
     except discord.HTTPException as e:
         logger.error(f"Failed to delete command message: {e}")
-    
-    logger.info(f"Admin {ctx.author.name} granted insignia '{insignia['name']}' (ID: {found_insignia_id}) to {user.name}")
 
-@bot.command(name='r') # Renamed from revoke_insignia
+    logger.info(
+        f"Admin {ctx.author.name} granted insignia '{insignia['name']}' (ID: {found_insignia_id}) to {user.name}")
+
+
+@bot.command(name='r')
 @commands.has_permissions(administrator=True)
 async def revoke_insignia(ctx, user: discord.Member, *, insignia_identifier: str):
     """
@@ -330,8 +360,7 @@ async def revoke_insignia(ctx, user: discord.Member, *, insignia_identifier: str
     """
     insignias = load_insignias()
     user_insignias_data = load_user_insignias()
-    
-    # ### CHANGE 4: Use helper to find insignia by ID or Name ###
+
     found_insignia_id, insignia = find_insignia(insignias, insignia_identifier)
 
     if found_insignia_id is None:
@@ -344,13 +373,14 @@ async def revoke_insignia(ctx, user: discord.Member, *, insignia_identifier: str
         return
 
     original_insignia_count = len(user_insignias_data[user_id]['insignias'])
-    # Filter by the found_insignia_id
+    # Filter out the insignia by its ID
     user_insignias_data[user_id]['insignias'] = [
         ui for ui in user_insignias_data[user_id]['insignias'] if ui['achievement'] != found_insignia_id
     ]
 
     if len(user_insignias_data[user_id]['insignias']) == original_insignia_count:
-        await ctx.send(f"❌ {user.display_name} does not have the '{insignia['name']}' insignia (ID: `{found_insignia_id}`).")
+        await ctx.send(
+            f"❌ {user.display_name} does not have the '{insignia['name']}' insignia (ID: `{found_insignia_id}`).")
         return
 
     save_user_insignias(user_insignias_data)
@@ -362,10 +392,11 @@ async def revoke_insignia(ctx, user: discord.Member, *, insignia_identifier: str
     )
     embed.set_footer(text=f"Revoked by {ctx.author.display_name}")
     await ctx.send(embed=embed)
-    logger.info(f"Admin {ctx.author.name} revoked insignia '{insignia['name']}' (ID: {found_insignia_id}) from {user.name}")
+    logger.info(
+        f"Admin {ctx.author.name} revoked insignia '{insignia['name']}' (ID: {found_insignia_id}) from {user.name}")
 
 
-@bot.command(name='d') # Renamed from delete_insignia
+@bot.command(name='d')
 @commands.has_permissions(administrator=True)
 async def delete_insignia(ctx, *, insignia_identifier: str):
     """
@@ -373,8 +404,7 @@ async def delete_insignia(ctx, *, insignia_identifier: str):
     Usage: .d <insignia_id_or_name>
     """
     insignias = load_insignias()
-    
-    # ### CHANGE 5: Use helper to find insignia by ID or Name ###
+
     found_insignia_id, insignia_to_delete = find_insignia(insignias, insignia_identifier)
 
     if found_insignia_id is None:
@@ -392,8 +422,9 @@ async def delete_insignia(ctx, *, insignia_identifier: str):
         user_data = user_insignias_data[user_id]
         if 'insignias' in user_data:
             original_count = len(user_data['insignias'])
+            # FIX: Correctly filter out the deleted insignia
             user_data['insignias'] = [
-                ui for ui in user_data['insignias'] if ui['achievement'] != found_insignia_id # Filter by ID
+                ui for ui in user_data['insignias'] if ui['achievement'] != found_insignia_id
             ]
             if len(user_data['insignias']) < original_count:
                 users_affected_count += (original_count - len(user_data['insignias']))
@@ -415,8 +446,78 @@ async def delete_insignia(ctx, *, insignia_identifier: str):
         f"Admin {ctx.author.name} deleted insignia '{insignia_to_delete['name']}' (ID: {found_insignia_id}, removed from {users_affected_count} users)")
 
 
+# --- New Admin Command: send_embed (REVISED) ---
+@bot.command(name='send_embed')
+@commands.has_permissions(administrator=True)
+async def send_embed(ctx, channel: discord.TextChannel, title: str, color_hex: str, description: str = None, *,
+                     fields_json: str = None):
+    """
+    Sends a custom embedded message to a specified text channel.
+    Usage: .send_embed <#channel> "Title of Embed" <hex_color> [description] [fields_json=JSON_STRING]
+    - <#channel>: The channel to send the embed to (mention it directly).
+    - "Title of Embed": The title of the embed (wrap in quotes if it has spaces).
+    - <hex_color>: A hexadecimal color code (e.g., #FF0000 for red, #00FF00 for green).
+    - [description]: Optional description for the embed. If it contains spaces, it MUST be wrapped in quotes.
+                     This parameter takes all text until the 'fields_json=' keyword.
+    - [fields_json=JSON_STRING]: Optional keyword argument for embed fields. Example:
+      `fields_json='[{"name": "Field 1", "value": "Value 1", "inline": true}, {"name": "Field 2", "value": "Value 2"}]'`
+      The entire JSON string (including outer brackets and quotes) MUST be wrapped in single quotes for the bot to parse it correctly as one argument.
+      If a field has inline: true/false, the value must be lowercase.
+    """
+    try:
+        # Convert hex color string to integer
+        color_int = int(color_hex.replace("#", ""), 16)
+
+        embed = discord.Embed(
+            title=title,
+            description=description,
+            color=color_int
+        )
+
+        if fields_json:
+            # Attempt to strip surrounding quotes if present (e.g., from '{"key":"value"}')
+            # This makes the command slightly more forgiving if users copy/paste from examples.
+            if fields_json.startswith("'") and fields_json.endswith("'"):
+                fields_json = fields_json[1:-1]
+            elif fields_json.startswith('"') and fields_json.endswith('"'):
+                fields_json = fields_json[1:-1]
+
+            try:
+                fields = json.loads(fields_json)
+                if not isinstance(fields, list):
+                    await ctx.send(
+                        "❌ `fields_json` must be a JSON array of objects. Example: `[{\"name\": \"F\", \"value\": \"V\"}]`")
+                    return
+                for field in fields:
+                    if not isinstance(field, dict) or "name" not in field or "value" not in field:
+                        await ctx.send(
+                            "❌ Each field in `fields_json` must be an object with 'name' and 'value' keys. Example: `{\"name\": \"F\", \"value\": \"V\"}`")
+                        return
+                    embed.add_field(
+                        name=field["name"],
+                        value=field["value"],
+                        inline=field.get("inline", False)  # Default to False if not specified
+                    )
+            except json.JSONDecodeError as e:
+                await ctx.send(
+                    f"❌ Invalid JSON format for `fields_json`: `{e}`. Please check your JSON syntax. Remember to wrap the entire JSON string in single quotes, e.g., `fields_json='[{{\"name\": \"Field\", \"value\": \"Value\"}}]'`")
+                return
+            except Exception as e:
+                await ctx.send(f"❌ An error occurred while parsing fields: {e}")
+                return
+
+        await channel.send(embed=embed)
+        await ctx.send(f"✅ Embedded message sent to {channel.mention}!")
+        logger.info(f"Admin {ctx.author.name} sent an embed to {channel.name} (ID: {channel.id}). Title: '{title}'")
+
+    except ValueError:
+        await ctx.send("❌ Invalid hex color code. Please use a format like `#FF0000` or `FF0000`.")
+    except Exception as e:
+        await ctx.send(f"❌ An unexpected error occurred: {e}")
+        logger.exception(f"Error in send_embed command:")
+
+
 # --- User Commands ---
-# ### FIX 3: Add Command Alias ###
 @bot.command(name='insg', aliases=['insignias'])
 async def view_insignias(ctx, user: discord.Member = None):
     """
@@ -429,20 +530,18 @@ async def view_insignias(ctx, user: discord.Member = None):
     user_id = str(target_user.id)
 
     user_owned_insignias_entries = user_insignias_data.get(user_id, {}).get('insignias', [])
-    
-    # Resolve insignia IDs to their full data
+
     user_owned_insignias_resolved = []
     for entry in user_owned_insignias_entries:
-        insignia_id = entry['achievement']
-        if insignia_id in insignias_master_list:
+        insignia_id = entry.get('achievement')  # Use .get to safely access
+        if insignia_id and insignia_id in insignias_master_list:
             resolved_insignia = insignias_master_list[insignia_id].copy()
-            # It's good practice to ensure 'id' is present in the resolved insignia for consistency
             if 'id' not in resolved_insignia:
                 resolved_insignia['id'] = insignia_id
-            resolved_insignia['granted_at'] = entry.get('granted_at', 'N/A') # Add granted_at for potential display
+            resolved_insignia['granted_at'] = entry.get('granted_at', 'N/A')
             user_owned_insignias_resolved.append(resolved_insignia)
         else:
-            logger.warning(f"User {user_id} has insignia with unknown ID: {insignia_id}")
+            logger.warning(f"User {user_id} has insignia with unknown or missing ID: {insignia_id}. Entry: {entry}")
 
     if not user_owned_insignias_resolved:
         embed = discord.Embed(
@@ -456,12 +555,16 @@ async def view_insignias(ctx, user: discord.Member = None):
     # Group insignias by rarity for display
     rarity_groups = {rarity_name: [] for rarity_name in RARITIES.keys()}
     for insignia in user_owned_insignias_resolved:
-        rarity_groups[insignia['rarity']].append(insignia)
+        # Ensure the insignia has a valid rarity, default to Mundane if not found to prevent errors
+        rarity_key = insignia.get('rarity', 'Mundane')
+        if rarity_key not in RARITIES:
+            rarity_key = 'Mundane'  # Fallback
+        rarity_groups[rarity_key].append(insignia)
 
     embed = discord.Embed(
         title=f"💎 {target_user.display_name}'s Insignias",
         description=f"Total insignias: {len(user_owned_insignias_resolved)}",
-        color=target_user.color if target_user.color != discord.Color.default() else discord.Color.blue()
+        color=target_user.color if target_user.color != discord.Color.Color.default() else discord.Color.blue()
     )
 
     # Sort rarity groups by predefined order
@@ -470,7 +573,7 @@ async def view_insignias(ctx, user: discord.Member = None):
     for rarity_name, rarity_data in sorted_rarities:
         if rarity_groups[rarity_name]:
             insignia_list = [
-                f"{rarity_data['emoji']} {insignia['name']} (`{insignia['id']}`)" # Show ID in view
+                f"{rarity_data['emoji']} {insignia['name']} (`{insignia['id']}`)"
                 for insignia in rarity_groups[rarity_name]
             ]
             embed.add_field(
@@ -483,15 +586,14 @@ async def view_insignias(ctx, user: discord.Member = None):
     await ctx.send(embed=embed)
 
 
-@bot.command(name='info') # Renamed from insignia_info
+@bot.command(name='info')
 async def insignia_info(ctx, *, insignia_identifier: str):
     """
     Get detailed information about a specific insignia using its ID (3-digit) or exact name.
     Usage: .info <insignia_id_or_name>
     """
     insignias = load_insignias()
-    
-    # ### CHANGE 6: Use helper to find insignia by ID or Name ###
+
     found_insignia_id, insignia = find_insignia(insignias, insignia_identifier)
 
     if found_insignia_id is None:
@@ -504,7 +606,8 @@ async def insignia_info(ctx, *, insignia_identifier: str):
     # Calculate holders count
     holders_count = 0
     for user_data in user_insignias_data.values():
-        if 'insignias' in user_data and any(ui['achievement'] == found_insignia_id for ui in user_data['insignias']): # Check against ID
+        if 'insignias' in user_data and any(
+                ui['achievement'] == found_insignia_id for ui in user_data['insignias']):
             holders_count += 1
 
     embed = discord.Embed(
@@ -512,7 +615,7 @@ async def insignia_info(ctx, *, insignia_identifier: str):
         description=insignia['description'],
         color=rarity_info['color']
     )
-    embed.add_field(name="ID", value=f"`{found_insignia_id}`", inline=False) # Display the ID
+    embed.add_field(name="ID", value=f"`{found_insignia_id}`", inline=False)
     embed.add_field(name="Rarity", value=f"{rarity_info['emoji']} {insignia['rarity']}", inline=True)
     embed.add_field(name="Holders", value=str(holders_count), inline=True)
 
@@ -520,13 +623,12 @@ async def insignia_info(ctx, *, insignia_identifier: str):
     created_date = datetime.fromisoformat(insignia['created_at'])
     embed.add_field(name="Created", value=created_date.strftime('%Y-%m-%d'), inline=True)
 
-    # Optionally, show who created it if the user is an admin or if it's generally public
-    creator = bot.get_user(int(insignia['created_by']))
+    creator_id = int(insignia['created_by'])
+    creator = bot.get_user(creator_id) or await bot.fetch_user(creator_id)  # Try get_user first, then fetch
     if creator:
-         embed.set_footer(text=f"Created by {creator.display_name}")
+        embed.set_footer(text=f"Created by {creator.display_name}")
     else:
-        embed.set_footer(text=f"Created by ID: {insignia['created_by']}")
-
+        embed.set_footer(text=f"Created by unknown user (ID: {insignia['created_by']})")
 
     await ctx.send(embed=embed)
 
@@ -569,69 +671,84 @@ async def list_insignias(ctx, rarity: str = None):
     for insignia in filtered_insignias:
         rarity_groups[insignia['rarity']].append(insignia)
 
-    title = "📋 All Insignias" if not rarity else f"📋 {rarity.title()} Insignias"
-    
-    # We might need multiple embeds if there's too much content
+    base_title = "📋 All Insignias" if not rarity else f"📋 {rarity.title()} Insignias"
+
     embeds = []
-    current_embed = discord.Embed(title=title, color=embed_color)
-    current_embed_chars = len(title)  # Track total characters in current embed
-    
+    current_embed = None
+    current_embed_chars = 0
+
     sorted_rarities = sorted(RARITIES.items(), key=lambda item: item[1]['order'])
+
+    def new_embed(is_continued=False):
+        nonlocal current_embed_chars
+        title_suffix = " (continued)" if is_continued else ""
+        new_emb = discord.Embed(title=f"{base_title}{title_suffix}", color=embed_color)
+        current_embed_chars = len(new_emb.title) + len(new_emb.description or '')  # Reset char count
+        return new_emb
 
     for rarity_name, rarity_data in sorted_rarities:
         if rarity_groups[rarity_name]:
-            # Only process if this rarity was explicitly requested OR if listing all
             if target_rarity_name is None or rarity_name == target_rarity_name:
-                # Sort insignias within rarity by name
                 sorted_rarity_insignias = sorted(rarity_groups[rarity_name], key=lambda x: x['name'].lower())
-                
-                field_name = f"{rarity_data['emoji']} {rarity_name} ({len(rarity_groups[rarity_name])})"
-                field_lines = []
-                
+
+                current_field_lines = []
+                # Initial field name for this rarity block
+                field_base_name = f"{rarity_data['emoji']} {rarity_name} ({len(sorted_rarity_insignias)})"
+                field_counter = 0
+
                 for ins in sorted_rarity_insignias:
                     line = f"• **{ins['name']}** (`{ins['id']}`) - *{ins['description']}*"
-                    
-                    # Check if adding this line would exceed field limit (1024 chars)
-                    current_field_length = len('\n'.join(field_lines))
-                    if current_field_length + len(line) + 1 > 1024:  # +1 for newline
-                        # Current field is full, add it to embed
-                        if field_lines:
-                            field_value = '\n'.join(field_lines)
-                            
-                            # Check if adding this field would exceed embed limit (6000 chars total)
-                            if current_embed_chars + len(field_name) + len(field_value) > 5800:  # Safety margin
-                                # Current embed is full, save it and start new one
-                                embeds.append(current_embed)
-                                current_embed = discord.Embed(title=f"{title} (continued)", color=embed_color)
-                                current_embed_chars = len(title) + 12  # "(continued)"
-                            
-                            current_embed.add_field(name=field_name, value=field_value, inline=False)
-                            current_embed_chars += len(field_name) + len(field_value)
-                            
-                            # Start new field for continuation
-                            field_name = f"{rarity_data['emoji']} {rarity_name} (cont.)"
-                            field_lines = []
-                    
-                    field_lines.append(line)
-                
-                # Add remaining lines as a field
-                if field_lines:
-                    field_value = '\n'.join(field_lines)
-                    
-                    # Check if adding this field would exceed embed limit
-                    if current_embed_chars + len(field_name) + len(field_value) > 5800:
+
+                    # Check current embed and field limits
+                    # Max field value length is 1024, max embed chars is 6000, max fields is 25
+                    # We'll use a slightly smaller limit for safety
+                    if not current_embed:
+                        current_embed = new_embed()
                         embeds.append(current_embed)
-                        current_embed = discord.Embed(title=f"{title} (continued)", color=embed_color)
-                        current_embed_chars = len(title) + 12
-                    
-                    current_embed.add_field(name=field_name, value=field_value, inline=False)
-                    current_embed_chars += len(field_name) + len(field_value)
 
-    # Add the last embed if it has fields
-    if len(current_embed.fields) > 0:
-        embeds.append(current_embed)
+                    # Simulate adding the current line to see if it exceeds limits
+                    temp_field_value = '\n'.join(current_field_lines + [line])
+                    field_name_for_check = f"{field_base_name}"
+                    if field_counter > 0:
+                        field_name_for_check += f" (Cont. {field_counter})"
 
-    if not embeds:
+                    # Check if adding this line (and potentially starting a new field/embed) is needed
+                    if len(temp_field_value) > 1000 or current_embed_chars + len(field_name_for_check) + len(
+                            temp_field_value) > 5800 or len(current_embed.fields) >= 25:
+                        # If current_field_lines has content, add it as a field
+                        if current_field_lines:
+                            current_embed.add_field(
+                                name=f"{field_base_name}{' (Cont. ' + str(field_counter) + ')' if field_counter > 0 else ''}",
+                                value='\n'.join(current_field_lines),
+                                inline=False
+                            )
+                            current_embed_chars += len(field_base_name) + len('\n'.join(current_field_lines))
+                            field_counter += 1  # Increment for the next field for this rarity
+
+                        # Start a new embed if the current one is too full
+                        if len(current_embed.fields) >= 25 or current_embed_chars + len(field_name_for_check) + len(
+                                temp_field_value) > 5800:
+                            current_embed = new_embed(is_continued=True)
+                            embeds.append(current_embed)
+
+                        current_field_lines = [line]  # Start new field with current line
+                    else:
+                        current_field_lines.append(line)
+
+                # Add any remaining lines for this rarity as a field
+                if current_field_lines:
+                    if not current_embed:  # Fallback for very small results
+                        current_embed = new_embed()
+                        embeds.append(current_embed)
+
+                    current_embed.add_field(
+                        name=f"{field_base_name}{' (Cont. ' + str(field_counter) + ')' if field_counter > 0 else ''}",
+                        value='\n'.join(current_field_lines),
+                        inline=False
+                    )
+                    current_embed_chars += len(field_base_name) + len('\n'.join(current_field_lines))
+
+    if not embeds or (len(embeds) == 1 and not embeds[0].fields and not embeds[0].description):
         await ctx.send(f"❌ No insignias found with the specified criteria.")
         return
 
@@ -656,91 +773,96 @@ async def search_insignia(ctx, *, query: str):
 
     for insignia_id, insignia_data in insignias.items():
         if query_lower in insignia_data['name'].lower() or \
-           query_lower in insignia_data['description'].lower() or \
-           query_lower in insignia_id.lower(): # Search by ID too
+                query_lower in insignia_data['description'].lower() or \
+                query_lower in insignia_id.lower():
             found_insignias.append(insignia_data)
 
     if not found_insignias:
         await ctx.send(f"🔍 No insignias found matching '{query}'.")
         return
 
-    # Group by rarity for better display and sort
+    # Group by rarity and sort
     rarity_groups = {r: [] for r in RARITIES.keys()}
     for insignia in found_insignias:
         rarity_groups[insignia['rarity']].append(insignia)
 
-    embeds_to_send = []
+    embeds = []
     current_embed = None
-    current_field_lines = []
-    current_field_rarity_name = None
-    field_counter_for_rarity = {}
+    current_embed_chars = 0
+    base_title = f"🔍 Insignia Search Results for '{query}'"
+
+    def new_search_embed(is_continued=False):
+        nonlocal current_embed_chars
+        title_suffix = " (Cont.)" if is_continued else ""
+        desc = f"Found {len(found_insignias)} insignia(s):" if not is_continued else ""
+        new_emb = discord.Embed(
+            title=f"{base_title}{title_suffix}",
+            description=desc,
+            color=discord.Color.gold()
+        )
+        current_embed_chars = len(new_emb.title) + len(new_emb.description or '')
+        return new_emb
 
     sorted_rarities = sorted(RARITIES.items(), key=lambda item: item[1]['order'])
 
     for rarity_name, rarity_data in sorted_rarities:
         if rarity_name in rarity_groups and rarity_groups[rarity_name]:
             sorted_rarity_insignias = sorted(rarity_groups[rarity_name], key=lambda x: x['name'].lower())
-            rarity_total_count = len(sorted_rarity_insignias)
-            field_counter_for_rarity[rarity_name] = 0
+
+            current_field_lines = []
+            field_base_name = f"{rarity_data['emoji']} {rarity_name}"
+            field_counter = 0
 
             for ins in sorted_rarity_insignias:
-                line = f"• {rarity_data['emoji']} **{ins['name']}** (`{ins['id']}`) - *{ins['description']}*"
-                
-                if current_embed is None:
-                    current_embed = discord.Embed(
-                        title=f"🔍 Insignia Search Results for '{query}'",
-                        description=f"Found {len(found_insignias)} insignia(s):",
-                        color=discord.Color.gold()
-                    )
-                    embeds_to_send.append(current_embed)
+                line = f"• **{ins['name']}** (`{ins['id']}`) - *{ins['description']}*"
 
-                simulated_field_content = "\n".join(current_field_lines + [line])
+                if not current_embed:
+                    current_embed = new_search_embed()
+                    embeds.append(current_embed)
 
-                if (len(simulated_field_content) > 950 or
-                    len(current_embed.fields) >= 25 or
-                    (len(current_embed.fields) > 0 and len(current_embed.description or '') + sum(len(f.name) + len(f.value) for f in current_embed.fields) + len(simulated_field_content) > 5800)):
-                    
+                # Simulate adding the current line to see if it exceeds limits
+                temp_field_value = '\n'.join(current_field_lines + [line])
+                field_name_for_check = f"{field_base_name}"
+                if field_counter > 0:
+                    field_name_for_check += f" (Cont. {field_counter})"
+
+                if len(temp_field_value) > 950 or current_embed_chars + len(field_name_for_check) + len(
+                        temp_field_value) > 5800 or len(current_embed.fields) >= 25:
                     if current_field_lines:
-                        field_name_prefix = f"{rarity_data['emoji']} {current_field_rarity_name}"
-                        field_name_suffix = f" ({rarity_total_count} total)"
-                        if field_counter_for_rarity[current_field_rarity_name] > 0:
-                            field_name_suffix += f" (Cont. {field_counter_for_rarity[current_field_rarity_name] + 1})"
-                        
-                        field_name = f"{field_name_prefix} {field_name_suffix}"
-                        current_embed.add_field(name=field_name, value="\n".join(current_field_lines), inline=False)
-                        field_counter_for_rarity[current_field_rarity_name] += 1
-                    
-                    current_field_lines = []
-
-                    if len(current_embed.fields) >= 25 or (len(current_embed.description or '') + sum(len(f.name) + len(f.value) for f in current_embed.fields) > 5800):
-                        current_embed = discord.Embed(
-                            title=f"🔍 Insignia Search Results for '{query}' (Cont.)",
-                            color=discord.Color.gold()
+                        current_embed.add_field(
+                            name=f"{field_base_name}{' (Cont. ' + str(field_counter) + ')' if field_counter > 0 else ''}",
+                            value='\n'.join(current_field_lines),
+                            inline=False
                         )
-                        embeds_to_send.append(current_embed)
-                
-                current_field_lines.append(line)
-                current_field_rarity_name = rarity_name
+                        current_embed_chars += len(field_base_name) + len('\n'.join(current_field_lines))
+                        field_counter += 1
+
+                    if len(current_embed.fields) >= 25 or current_embed_chars + len(field_name_for_check) + len(
+                            temp_field_value) > 5800:
+                        current_embed = new_search_embed(is_continued=True)
+                        embeds.append(current_embed)
+
+                    current_field_lines = [line]
+                else:
+                    current_field_lines.append(line)
 
             if current_field_lines:
-                field_name_prefix = f"{rarity_data['emoji']} {current_field_rarity_name}"
-                field_name_suffix = f" ({rarity_total_count} total)"
-                if field_counter_for_rarity[current_field_rarity_name] > 0:
-                    field_name_suffix += f" (Cont. {field_counter_for_rarity[current_field_rarity_name] + 1})"
-                
-                field_name = f"{field_name_prefix} {field_name_suffix}"
-                current_embed.add_field(name=field_name, value="\n".join(current_field_lines), inline=False)
-                field_counter_for_rarity[current_field_rarity_name] += 1
-                current_field_lines = []
+                if not current_embed:
+                    current_embed = new_search_embed()
+                    embeds.append(current_embed)
 
-    if embeds_to_send and not embeds_to_send[0].fields and embeds_to_send[0].description == f"Found {len(found_insignias)} insignia(s):": # Handle case where initial embed might be empty if all results are too long for first field and new embed is made
-        if len(embeds_to_send) > 1:
-            embeds_to_send.pop(0) # Remove empty initial embed
-        else: # If it's the only embed and still empty (shouldn't happen with this logic but as a safety)
-            await ctx.send(f"🔍 No insignias found matching '{query}'.")
-            return
+                current_embed.add_field(
+                    name=f"{field_base_name}{' (Cont. ' + str(field_counter) + ')' if field_counter > 0 else ''}",
+                    value='\n'.join(current_field_lines),
+                    inline=False
+                )
+                current_embed_chars += len(field_base_name) + len('\n'.join(current_field_lines))
 
-    for embed in embeds_to_send:
+    if not embeds:
+        await ctx.send(f"🔍 No insignias found matching '{query}'.")
+        return
+
+    for embed in embeds:
         await ctx.send(embed=embed)
 
 
@@ -753,17 +875,15 @@ async def insignia_leaderboard(ctx, limit: int = 10):
     """
     user_insignias_data = load_user_insignias()
 
-    # Calculate insignia counts for each user, ensuring they have the 'insignias' key
     user_counts = {}
     for user_id, data in user_insignias_data.items():
-        if 'insignias' in data and data['insignias']: # Only count if 'insignias' exists and is not empty
+        if 'insignias' in data and data['insignias']:
             user_counts[user_id] = len(data['insignias'])
 
     if not user_counts:
         await ctx.send("❌ No users have insignias yet, so no leaderboard can be displayed!")
         return
 
-    # Sort users by insignia count in descending order
     sorted_users = sorted(user_counts.items(), key=lambda item: item[1], reverse=True)
 
     leaderboard_description = []
@@ -790,10 +910,8 @@ async def insignia_leaderboard(ctx, limit: int = 10):
     await ctx.send(embed=embed)
 
 
-
 # --- Bot Run ---
 def main():
-    # Attempt to load token from .env, if not found, prompt for it
     discord_token = os.getenv('DISCORD_TOKEN')
     if discord_token is None:
         logger.warning("DISCORD_TOKEN environment variable not found. Prompting for token.")
@@ -801,6 +919,11 @@ def main():
         if not discord_token:
             logger.critical("No Discord token provided. Exiting.")
             return
+
+    # Start Flask server in a separate thread
+    flask_thread = threading.Thread(target=run_flask)
+    flask_thread.daemon = True  # Allow main program to exit even if thread is running
+    flask_thread.start()
 
     logger.info("Starting bot...")
     try:
